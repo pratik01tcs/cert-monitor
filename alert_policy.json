@@ -1,0 +1,27 @@
+{
+  "displayName": "Cert Expiry Alert",
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "Cert ALERT log detected",
+      "conditionThreshold": {
+        "filter": "metric.type=\"logging.googleapis.com/user/cert_alert_metric\" AND resource.type=\"cloud_run_revision\"",
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 0,
+        "duration": "0s",
+        "aggregations": [
+          {
+            "alignmentPeriod": "60s",
+            "perSeriesAligner": "ALIGN_RATE"
+          }
+        ]
+      }
+    }
+  ],
+  "notificationChannels": [
+    "projects/project-4450c5c6-b580-4d8b-83b/notificationChannels/16503613758698831568"
+  ],
+  "alertStrategy": {
+    "autoClose": "1800s"
+  }
+}
