@@ -92,5 +92,18 @@ def history():
         items.append(d)
     return jsonify({"count": len(items), "history": items})
 
+@app.route("/dashboard")
+def dashboard():
+    docs = db.collection("cert_history").order_by("checked_at", direction=firestore.Query.DESCENDING).limit(20).stream()
+    rows = ""
+    for doc in docs:
+        d = doc.to_dict()
+        color = "green" if d.get("status") == "OK" else "red"
+        rows += f"<tr><td>{str(d.get('checked_at'))[:19]}</td><td>{d.get('host')}</td><td style='color:{color}'><b>{d.get('status')}</b></td><td>{d.get('days_left')}</td><td>{d.get('expiry')}</td><td>{d.get('issuer')}</td></tr>"
+    return f"""<h1>Certificate Monitor</h1>
+    <table border=1 cellpadding=6>
+    <tr><th>Checked At (UTC)</th><th>Host</th><th>Status</th><th>Days Left</th><th>Expiry</th><th>Issuer</th></tr>
+    {rows}</table>"""
+
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=8080)
