@@ -112,8 +112,7 @@ def history():
         items.append(d)
     return jsonify({"count": len(items), "history": items})
 
-@app.route("/uptime")
-def uptime():
+def get_uptime_stats():
     docs = db.collection("cert_history").order_by("checked_at", direction=firestore.Query.DESCENDING).limit(1000).stream()
     stats = {}
     for doc in docs:
@@ -137,7 +136,11 @@ def uptime():
             "uptime_pct": round(s["up_count"] * 100 / s["total"], 2) if s["total"] else None,
             "avg_latency_ms": round(s["latency_sum"] / s["latency_count"]) if s["latency_count"] else None
         })
-    return jsonify({"uptime": sorted(result, key=lambda x: x["host"])})
+    return sorted(result, key=lambda x: x["host"])
+
+@app.route("/uptime")
+def uptime():
+    return jsonify({"uptime": get_uptime_stats()})
 
 @app.route("/dashboard")
 def dashboard():
@@ -150,10 +153,17 @@ def dashboard():
         up_text = "UP" if up else ("DOWN" if up is False else "-")
         up_color = "green" if up else "red"
         rows += f"<tr><td>{str(d.get('checked_at'))[:19]}</td><td>{d.get('host')}</td><td style='color:{color}'><b>{d.get('status')}</b></td><td style='color:{up_color}'><b>{up_text}</b></td><td>{d.get('http_status') or '-'}</td><td>{str(d.get('latency_ms')) + ' ms' if d.get('latency_ms') is not None else '-'}</td><td>{d.get('days_left')}</td><td>{d.get('expiry')}</td><td>{d.get('issuer')}</td></tr>"
+    with open("hosts.json") as f:
+        configured = [item["host"] for item in json.load(f)]
+    summary = ""
+    for s in get_uptime_stats():
+        if s["host"] not in configured:
+            continue
+        color = "green" if s["uptime_pct"] >= 99 else ("orange" if s["uptime_pct"] >= 95 else "red")
+        summary += f"<p style='font-size:18px'><b>{s['host']}</b>: <span style='color:{color}'><b>{s['uptime_pct']}% uptime</b></span> ({s['up_count']}/{s['checks']} checks, avg {s['avg_latency_ms']} ms)</p>"
     return f"""<h1>Certificate & Uptime Monitor</h1>
-    <table border=1 cellpadding=6>
-    <tr><th>Checked At (UTC)</th><th>Host</th><th>Status</th><th>Up</th><th>HTTP</th><th>Latency</th><th>Days Left</th><th>Expiry</th><th>Issuer</th></tr>
-    {rows}</table>"""
+    {summary}
+    <table border=1 cellpadding=6>"""
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=8080)
