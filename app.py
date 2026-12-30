@@ -112,6 +112,33 @@ def history():
         items.append(d)
     return jsonify({"count": len(items), "history": items})
 
+@app.route("/uptime")
+def uptime():
+    docs = db.collection("cert_history").order_by("checked_at", direction=firestore.Query.DESCENDING).limit(1000).stream()
+    stats = {}
+    for doc in docs:
+        d = doc.to_dict()
+        if d.get("up") is None:
+            continue
+        host = d.get("host", "unknown")
+        s = stats.setdefault(host, {"host": host, "total": 0, "up_count": 0, "latency_sum": 0, "latency_count": 0})
+        s["total"] += 1
+        if d["up"]:
+            s["up_count"] += 1
+        if d.get("latency_ms") is not None:
+            s["latency_sum"] += d["latency_ms"]
+            s["latency_count"] += 1
+    result = []
+    for s in stats.values():
+        result.append({
+            "host": s["host"],
+            "checks": s["total"],
+            "up_count": s["up_count"],
+            "uptime_pct": round(s["up_count"] * 100 / s["total"], 2) if s["total"] else None,
+            "avg_latency_ms": round(s["latency_sum"] / s["latency_count"]) if s["latency_count"] else None
+        })
+    return jsonify({"uptime": sorted(result, key=lambda x: x["host"])})
+
 @app.route("/dashboard")
 def dashboard():
     docs = db.collection("cert_history").order_by("checked_at", direction=firestore.Query.DESCENDING).limit(20).stream()
