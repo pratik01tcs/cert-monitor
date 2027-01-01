@@ -161,17 +161,19 @@ def dashboard():
             continue
         color = "green" if s["uptime_pct"] >= 99 else ("orange" if s["uptime_pct"] >= 95 else "red")
         summary += f"<p style='font-size:18px'><b>{s['host']}</b>: <span style='color:{color}'><b>{s['uptime_pct']}% uptime</b></span> ({s['up_count']}/{s['checks']} checks, avg {s['avg_latency_ms']} ms)</p>"
-    chart_docs = db.collection("cert_history").order_by("checked_at", direction=firestore.Query.DESCENDING).limit(96).stream()
+    chart_docs = db.collection("cert_history").order_by("checked_at", direction=firestore.Query.DESCENDING).limit(
+        96).stream()
     series = {h: [] for h in configured}
-    #labels = []
+    times = {h: [] for h in configured}
     for doc in chart_docs:
         d = doc.to_dict()
         if d.get("host") in series and d.get("latency_ms") is not None:
             series[d["host"]].append(d["latency_ms"])
+            times[d["host"]].append(str(d.get("checked_at"))[5:16])
     for h in series:
         series[h].reverse()
-    max_len = max(len(v) for v in series.values()) if series else 0
-    labels = list(range(1, max_len + 1))
+        times[h].reverse()
+    labels = times[configured[0]] if configured else []
     chart_data = json.dumps({"labels": labels, "series": series})
     return f"""<h1>Certificate & Uptime Monitor</h1>
     {summary}
