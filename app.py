@@ -161,8 +161,39 @@ def dashboard():
             continue
         color = "green" if s["uptime_pct"] >= 99 else ("orange" if s["uptime_pct"] >= 95 else "red")
         summary += f"<p style='font-size:18px'><b>{s['host']}</b>: <span style='color:{color}'><b>{s['uptime_pct']}% uptime</b></span> ({s['up_count']}/{s['checks']} checks, avg {s['avg_latency_ms']} ms)</p>"
+    chart_docs = db.collection("cert_history").order_by("checked_at", direction=firestore.Query.DESCENDING).limit(96).stream()
+    series = {h: [] for h in configured}
+    #labels = []
+    for doc in chart_docs:
+        d = doc.to_dict()
+        if d.get("host") in series and d.get("latency_ms") is not None:
+            series[d["host"]].append(d["latency_ms"])
+    for h in series:
+        series[h].reverse()
+    max_len = max(len(v) for v in series.values()) if series else 0
+    labels = list(range(1, max_len + 1))
+    chart_data = json.dumps({"labels": labels, "series": series})
     return f"""<h1>Certificate & Uptime Monitor</h1>
     {summary}
+        <canvas id="latencyChart" width="900" height="300"></canvas>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script>
+    const data = {chart_data};
+    const colors = {{"github.com": "blue", "google.com": "red"}};
+    new Chart(document.getElementById("latencyChart"), {{
+      type: "line",
+      data: {{
+        labels: data.labels,
+        datasets: Object.keys(data.series).map(h => ({{
+          label: h + " latency ms",
+          data: data.series[h],
+          borderColor: colors[h] || "gray",
+          fill: false,
+          tension: 0.2
+        }}))
+      }}
+    }});
+    </script>
     <table border=1 cellpadding=6>"""
 
 if __name__ == "__main__":
