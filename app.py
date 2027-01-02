@@ -80,7 +80,8 @@ def check_and_alert():
             if valid is False:
                 status = "CRITICAL"
             result = {"host": host, "days_left": days, "status": status, "expiry": str(expiry.date()), "valid": valid,
-                      "validity_error": validity_error,"subject": subject, "issuer": issuer,"http_status": http_status, "latency_ms": latency_ms, "up": up}
+                      "validity_error": validity_error,"subject": subject, "issuer": issuer,"http_status": http_status,
+                      "latency_ms": latency_ms, "up": up}
         except Exception as e:
             status = "ERROR"
             result = {"host": host, "status": "ERROR", "error": str(e),
@@ -103,7 +104,8 @@ def check_and_alert():
 
 @app.route("/history")
 def history():
-    docs = db.collection("cert_history").order_by("checked_at", direction=firestore.Query.DESCENDING).limit(20).stream()
+    docs = db.collection("cert_history").order_by("checked_at",
+                                                  direction=firestore.Query.DESCENDING).limit(20).stream()
     items = []
     for doc in docs:
         d = doc.to_dict()
@@ -113,28 +115,39 @@ def history():
     return jsonify({"count": len(items), "history": items})
 
 def get_uptime_stats():
-    docs = db.collection("cert_history").order_by("checked_at", direction=firestore.Query.DESCENDING).limit(1000).stream()
+    docs = db.collection("cert_history").order_by("checked_at",
+                                                  direction=firestore.Query.DESCENDING).limit(1000).stream()
     stats = {}
     for doc in docs:
         d = doc.to_dict()
         if d.get("up") is None:
             continue
         host = d.get("host", "unknown")
-        s = stats.setdefault(host, {"host": host, "total": 0, "up_count": 0, "latency_sum": 0, "latency_count": 0})
+        s = stats.setdefault(host, {"host": host, "total": 0, "up_count": 0, "latency_sum": 0, "latency_count": 0,
+                                    "latencies": []})
         s["total"] += 1
         if d["up"]:
             s["up_count"] += 1
         if d.get("latency_ms") is not None:
             s["latency_sum"] += d["latency_ms"]
+            s["latencies"].append(d["latency_ms"])
             s["latency_count"] += 1
     result = []
     for s in stats.values():
+        lat = sorted(s["latencies"])
+        def pct(p):
+            if not lat:
+                return None
+            idx = min(len(lat) - 1, int(len(lat) * p / 100))
+            return round(lat[idx])
         result.append({
             "host": s["host"],
             "checks": s["total"],
             "up_count": s["up_count"],
             "uptime_pct": round(s["up_count"] * 100 / s["total"], 2) if s["total"] else None,
-            "avg_latency_ms": round(s["latency_sum"] / s["latency_count"]) if s["latency_count"] else None
+            "avg_latency_ms": round(s["latency_sum"] / s["latency_count"]) if s["latency_count"] else None,
+            "p50_latency_ms": pct(50),
+            "p95_latency_ms": pct(95)
         })
     return sorted(result, key=lambda x: x["host"])
 
@@ -168,7 +181,8 @@ def slo():
 
 @app.route("/dashboard")
 def dashboard():
-    docs = db.collection("cert_history").order_by("checked_at", direction=firestore.Query.DESCENDING).limit(20).stream()
+    docs = db.collection("cert_history").order_by("checked_at",
+                                                  direction=firestore.Query.DESCENDING).limit(20).stream()
     rows = ""
     for doc in docs:
         d = doc.to_dict()
@@ -176,7 +190,9 @@ def dashboard():
         up = d.get("up")
         up_text = "UP" if up else ("DOWN" if up is False else "-")
         up_color = "green" if up else "red"
-        rows += f"<tr><td>{str(d.get('checked_at'))[:19]}</td><td>{d.get('host')}</td><td style='color:{color}'><b>{d.get('status')}</b></td><td style='color:{up_color}'><b>{up_text}</b></td><td>{d.get('http_status') or '-'}</td><td>{str(d.get('latency_ms')) + ' ms' if d.get('latency_ms') is not None else '-'}</td><td>{d.get('days_left')}</td><td>{d.get('expiry')}</td><td>{d.get('issuer')}</td></tr>"
+        rows += (f"<tr><td>{str(d.get('checked_at'))[:19]}</td><td>{d.get('host')}</td><td "
+                 f"style='color:{color}'><b>{d.get('status')}</b></td><td "
+                 f"style='color:{up_color}'><b>{up_text}</b></td><td>{d.get('http_status') or '-'}</td><td>{str(d.get('latency_ms')) + ' ms' if d.get('latency_ms') is not None else '-'}</td><td>{d.get('days_left')}</td><td>{d.get('expiry')}</td><td>{d.get('issuer')}</td></tr>")
     with open("hosts.json") as f:
         configured = [item["host"] for item in json.load(f)]
     summary = ""
@@ -184,14 +200,19 @@ def dashboard():
         if s["host"] not in configured:
             continue
         color = "green" if s["uptime_pct"] >= 99 else ("orange" if s["uptime_pct"] >= 95 else "red")
-        summary += f"<p style='font-size:18px'><b>{s['host']}</b>: <span style='color:{color}'><b>{s['uptime_pct']}% uptime</b></span> ({s['up_count']}/{s['checks']} checks, avg {s['avg_latency_ms']} ms)</p>"
+        summary += (f"<p style='font-size:18px'><b>{s['host']}</b>: <span style='color:{color}'><b>{s['uptime_pct']}% "
+                    f"uptime</b></span> ({s['up_count']}/{s['checks']} checks, avg {s['avg_latency_ms']} ms, "
+                    f"p50 {s['p50_latency_ms']} ms, p95 {s['p95_latency_ms']} ms)</p>")
     slo_html = "<h3>SLO (target 99%)</h3>"
     for s in get_slo_stats():
         color = "green" if s["slo_met"] else "red"
         status = "MET" if s["slo_met"] else "BREACHED"
-        slo_html += f"<p style='font-size:16px'><b>{s['host']}</b>: <span style='color:{color}'><b>{status}</b></span> error budget remaining {s['budget_remaining']} checks (down {s['down_checks']}/{s['allowed_down']} allowed)</p>"
-    chart_docs = db.collection("cert_history").order_by("checked_at", direction=firestore.Query.DESCENDING).limit(
-        96).stream()
+        slo_html += (f"<p style='font-size:16px'><b>{s['host']}</b>: <span style='color:{color}'><b>{status}</b></span> "
+                     f"error budget remaining {s['budget_remaining']} checks (down {s['down_checks']}/{s['allowed_down']} "
+                     f"allowed)</p>")
+    chart_docs = (db.collection("cert_history").order_by("checked_at", direction=firestore.Query.DESCENDING).
+                  limit(
+        96).stream())
     series = {h: [] for h in configured}
     times = {h: [] for h in configured}
     for doc in chart_docs:
