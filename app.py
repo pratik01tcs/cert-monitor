@@ -1,4 +1,4 @@
-from flask import Flask, jsonify
+from flask import Flask, jsonify, request
 import datetime
 from cert_checker import check_cert, get_status , check_validity
 import json
@@ -114,12 +114,15 @@ def history():
         items.append(d)
     return jsonify({"count": len(items), "history": items})
 
-def get_uptime_stats():
+def get_uptime_stats(days=7):
     docs = db.collection("cert_history").order_by("checked_at",
                                                   direction=firestore.Query.DESCENDING).limit(1000).stream()
+    cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)
     stats = {}
     for doc in docs:
         d = doc.to_dict()
+        if d.get("checked_at") and d["checked_at"] < cutoff:
+            continue
         if d.get("up") is None:
             continue
         host = d.get("host", "unknown")
@@ -153,14 +156,15 @@ def get_uptime_stats():
 
 @app.route("/uptime")
 def uptime():
-    return jsonify({"uptime": get_uptime_stats()})
+    days = int(request.args.get("days", 7))
+    return jsonify({"window_days": days, "uptime": get_uptime_stats(days)})
 
-def get_slo_stats():
+def get_slo_stats(days=7):
     target = 99.0
     result = []
     with open("hosts.json") as f:
         configured = [item["host"] for item in json.load(f)]
-    for s in get_uptime_stats():
+    for s in get_uptime_stats(days):
         if s["host"] not in configured:
             continue
         allowed_down = s["checks"] * (100 - target) / 100
@@ -178,9 +182,11 @@ def get_slo_stats():
             "latency_slo_met": s["p95_latency_ms"] is not None and s["p95_latency_ms"] < 500
         })
     return result
+
 @app.route("/slo")
 def slo():
-    return jsonify({"slo": get_slo_stats()})
+    days = int(request.args.get("days", 7))
+    return jsonify({"window_days": days, "slo": get_slo_stats(days)})
 
 @app.route("/dashboard")
 def dashboard():
@@ -206,7 +212,7 @@ def dashboard():
         summary += (f"<p style='font-size:18px'><b>{s['host']}</b>: <span style='color:{color}'><b>{s['uptime_pct']}% "
                     f"uptime</b></span> ({s['up_count']}/{s['checks']} checks, avg {s['avg_latency_ms']} ms, "
                     f"p50 {s['p50_latency_ms']} ms, p95 {s['p95_latency_ms']} ms)</p>")
-    slo_html = "<h3>SLO (target 99%)</h3>"
+    slo_html = "<h3>SLO (target 99%, last 7 days)</h3>"
     for s in get_slo_stats():
         color = "green" if s["slo_met"] else "red"
         status = "MET" if s["slo_met"] else "BREACHED"
