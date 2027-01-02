@@ -142,8 +142,7 @@ def get_uptime_stats():
 def uptime():
     return jsonify({"uptime": get_uptime_stats()})
 
-@app.route("/slo")
-def slo():
+def get_slo_stats():
     target = 99.0
     result = []
     with open("hosts.json") as f:
@@ -162,7 +161,10 @@ def slo():
             "allowed_down": round(allowed_down, 2),
             "budget_remaining": round(allowed_down - (s["checks"] - s["up_count"]), 2)
         })
-    return jsonify({"slo": result})
+    return result
+@app.route("/slo")
+def slo():
+    return jsonify({"slo": get_slo_stats()})
 
 @app.route("/dashboard")
 def dashboard():
@@ -183,6 +185,11 @@ def dashboard():
             continue
         color = "green" if s["uptime_pct"] >= 99 else ("orange" if s["uptime_pct"] >= 95 else "red")
         summary += f"<p style='font-size:18px'><b>{s['host']}</b>: <span style='color:{color}'><b>{s['uptime_pct']}% uptime</b></span> ({s['up_count']}/{s['checks']} checks, avg {s['avg_latency_ms']} ms)</p>"
+    slo_html = "<h3>SLO (target 99%)</h3>"
+    for s in get_slo_stats():
+        color = "green" if s["slo_met"] else "red"
+        status = "MET" if s["slo_met"] else "BREACHED"
+        slo_html += f"<p style='font-size:16px'><b>{s['host']}</b>: <span style='color:{color}'><b>{status}</b></span> error budget remaining {s['budget_remaining']} checks (down {s['down_checks']}/{s['allowed_down']} allowed)</p>"
     chart_docs = db.collection("cert_history").order_by("checked_at", direction=firestore.Query.DESCENDING).limit(
         96).stream()
     series = {h: [] for h in configured}
@@ -199,6 +206,7 @@ def dashboard():
     chart_data = json.dumps({"labels": labels, "series": series})
     return f"""<h1>Certificate & Uptime Monitor</h1>
     {summary}
+    {slo_html}
         <canvas id="latencyChart" width="900" height="300"></canvas>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script>
