@@ -5,6 +5,9 @@ import json
 import time
 import urllib.request
 import urllib.error
+import os
+import smtplib
+from email.message import EmailMessage
 
 app = Flask(__name__)
 from google.cloud import firestore
@@ -102,6 +105,11 @@ def check_and_alert():
                           "burn_rate_7d": s["burn_rate"], "error_rate_pct_7d": s["error_rate_pct"]}
             alerts.append(burn_alert)
             print(f"BURN ALERT: {burn_alert}")
+        if alerts:
+            try:
+                send_email_alert(alerts)
+            except Exception as e:
+                print(f"EMAIL FAILED: {e}")
     return jsonify({
         "checked": len(results),
         "alert_count": len(alerts),
@@ -120,6 +128,24 @@ def history():
             d["checked_at"] = d["checked_at"].isoformat()
         items.append(d)
     return jsonify({"count": len(items), "history": items})
+
+def send_email_alert(alerts):
+    user = os.environ.get("SMTP_USER")
+    password = os.environ.get("SMTP_PASS")
+    to_addr = os.environ.get("ALERT_TO", user)
+    if not user or not password:
+        print("EMAIL SKIPPED: SMTP env vars not set")
+        return False
+    msg = EmailMessage()
+    msg["Subject"] = f"[SRE ALERT] {len(alerts)} alert(s): " + ", ".join(a["host"] for a in alerts)
+    msg["From"] = user
+    msg["To"] = to_addr
+    msg.set_content("\n\n".join(str(a) for a in alerts))
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=10) as server:
+        server.login(user, password)
+        server.send_message(msg)
+    print(f"EMAIL SENT to {to_addr}")
+    return True
 
 def get_uptime_stats(days=7):
     docs = db.collection("cert_history").order_by("checked_at",
