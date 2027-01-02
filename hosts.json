@@ -1,4 +1,6 @@
 [
   {"host": "google.com", "warning_days": 30},
-  {"host": "github.com", "warning_days": 30}
+  {"host": "github.com", "warning_days": 30},
+  {"host": "cloudflare.com", "warning_days": 30},
+  {"host": "microsoft.com", "warning_days": 30}
 ]

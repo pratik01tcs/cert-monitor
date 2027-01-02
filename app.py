@@ -52,7 +52,7 @@ def certs():
             results.append({
                 "host": host,
                 "days_left": days,
-                "status": get_status(days, item["warning_days"]),
+                "status": get_status(days, item.get("warning_days", 30)),
                 "expiry": str(expiry.date())
             })
         except Exception as e:
@@ -73,7 +73,7 @@ def check_and_alert():
         try:
             expiry, days, subject, issuer = check_cert(host)
             valid, validity_error = check_validity(host)
-            status = get_status(days, item["warning_days"])
+            status = get_status(days, item.get("warning_days", 30))
             http_status, latency_ms, up = check_http(host)
             if not up:
                 status = "CRITICAL"
@@ -239,7 +239,7 @@ def dashboard():
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script>
     const data = {chart_data};
-    const colors = {{"github.com": "blue", "google.com": "red"}};
+    const colors = {{"github.com": "blue", "google.com": "red", "cloudflare.com": "orange", "microsoft.com": "green"}};
     new Chart(document.getElementById("latencyChart"), {{
       type: "line",
       data: {{
