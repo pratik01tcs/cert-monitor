@@ -172,7 +172,10 @@ def get_slo_stats():
             "checks": s["checks"],
             "down_checks": s["checks"] - s["up_count"],
             "allowed_down": round(allowed_down, 2),
-            "budget_remaining": round(allowed_down - (s["checks"] - s["up_count"]), 2)
+            "budget_remaining": round(allowed_down - (s["checks"] - s["up_count"]), 2),
+            "p95_latency_ms": s["p95_latency_ms"],
+            "latency_slo_target_ms": 500,
+            "latency_slo_met": s["p95_latency_ms"] is not None and s["p95_latency_ms"] < 500
         })
     return result
 @app.route("/slo")
@@ -207,9 +210,13 @@ def dashboard():
     for s in get_slo_stats():
         color = "green" if s["slo_met"] else "red"
         status = "MET" if s["slo_met"] else "BREACHED"
-        slo_html += (f"<p style='font-size:16px'><b>{s['host']}</b>: <span style='color:{color}'><b>{status}</b></span> "
-                     f"error budget remaining {s['budget_remaining']} checks (down {s['down_checks']}/{s['allowed_down']} "
-                     f"allowed)</p>")
+        lat_color = "green" if s["latency_slo_met"] else "red"
+        lat_status = "MET" if s["latency_slo_met"] else "BREACHED"
+        slo_html += (f"<p style='font-size:16px'><b>{s['host']}</b>: availability "
+                     f"<span style='color:{color}'><b>{status}</b></span> budget {s['budget_remaining']} "
+                     f"checks | latency p95 {s['p95_latency_ms']} "
+                     f"ms <span style='color:{lat_color}'><b>{lat_status}</b></span> "
+                     f"(target <{s['latency_slo_target_ms']} ms)</p>")
     chart_docs = (db.collection("cert_history").order_by("checked_at", direction=firestore.Query.DESCENDING).
                   limit(
         96).stream())
