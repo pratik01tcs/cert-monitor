@@ -94,7 +94,14 @@ def check_and_alert():
             print(f"ALERT: {result}")
         else:
             print(f"OK: {result}")
-
+    slo_1d = {s["host"]: s for s in get_slo_stats(1)}
+    for s in get_slo_stats(7):
+        s1 = slo_1d.get(s["host"])
+        if s["burn_alert"] and s1 and s1["burn_alert"]:
+            burn_alert = {"host": s["host"], "status": "BURN_ALERT", "burn_rate_1d": s1["burn_rate"],
+                          "burn_rate_7d": s["burn_rate"], "error_rate_pct_7d": s["error_rate_pct"]}
+            alerts.append(burn_alert)
+            print(f"BURN ALERT: {burn_alert}")
     return jsonify({
         "checked": len(results),
         "alert_count": len(alerts),
