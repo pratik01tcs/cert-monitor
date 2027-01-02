@@ -168,6 +168,8 @@ def get_slo_stats(days=7):
         if s["host"] not in configured:
             continue
         allowed_down = s["checks"] * (100 - target) / 100
+        error_rate = (s["checks"] - s["up_count"]) * 100 / s["checks"] if s["checks"] else 0
+        burn_rate = round(error_rate / (100 - target), 2)
         result.append({
             "host": s["host"],
             "sli_uptime_pct": s["uptime_pct"],
@@ -177,6 +179,9 @@ def get_slo_stats(days=7):
             "down_checks": s["checks"] - s["up_count"],
             "allowed_down": round(allowed_down, 2),
             "budget_remaining": round(allowed_down - (s["checks"] - s["up_count"]), 2),
+            "error_rate_pct": round(error_rate, 2),
+            "burn_rate": burn_rate,
+            "burn_alert": burn_rate > 2 and s["checks"] >= 20,
             "p95_latency_ms": s["p95_latency_ms"],
             "latency_slo_target_ms": 500,
             "latency_slo_met": s["p95_latency_ms"] is not None and s["p95_latency_ms"] < 500
@@ -222,7 +227,7 @@ def dashboard():
                      f"<span style='color:{color}'><b>{status}</b></span> budget {s['budget_remaining']} "
                      f"checks | latency p95 {s['p95_latency_ms']} "
                      f"ms <span style='color:{lat_color}'><b>{lat_status}</b></span> "
-                     f"(target <{s['latency_slo_target_ms']} ms)</p>")
+                     f"(target <{s['latency_slo_target_ms']} ms) | burn rate {s['burn_rate']}x</p>")
     chart_docs = (db.collection("cert_history").order_by("checked_at", direction=firestore.Query.DESCENDING).
                   limit(
         96).stream())
