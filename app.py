@@ -142,6 +142,28 @@ def get_uptime_stats():
 def uptime():
     return jsonify({"uptime": get_uptime_stats()})
 
+@app.route("/slo")
+def slo():
+    target = 99.0
+    result = []
+    with open("hosts.json") as f:
+        configured = [item["host"] for item in json.load(f)]
+    for s in get_uptime_stats():
+        if s["host"] not in configured:
+            continue
+        allowed_down = s["checks"] * (100 - target) / 100
+        result.append({
+            "host": s["host"],
+            "sli_uptime_pct": s["uptime_pct"],
+            "slo_target_pct": target,
+            "slo_met": s["uptime_pct"] >= target,
+            "checks": s["checks"],
+            "down_checks": s["checks"] - s["up_count"],
+            "allowed_down": round(allowed_down, 2),
+            "budget_remaining": round(allowed_down - (s["checks"] - s["up_count"]), 2)
+        })
+    return jsonify({"slo": result})
+
 @app.route("/dashboard")
 def dashboard():
     docs = db.collection("cert_history").order_by("checked_at", direction=firestore.Query.DESCENDING).limit(20).stream()
